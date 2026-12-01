@@ -1,104 +1,208 @@
 ---
-title: 'SmartCare: IoT-Based Patient Monitoring and Early-Warning Platform'
-summary: 'An IoT healthcare monitoring platform integrating ESP32 sensors, MQTT communication, real-time data processing, a Jakarta EE backend, and asynchronous anomaly detection.'
-domain: 'IoT · Healthcare · Backend Engineering'
-stack:
-  - ESP32
-  - MAX30102
-  - MQTT
-  - Node-RED
-  - Java
-  - Jakarta EE
-  - WildFly
-  - MongoDB
-  - Python
-  - Progressive Web Apps
-date: 2026-11-02
-order: 6
-featured: false
+title: 'SmartCare — Connected Patient Monitoring and MLOps'
+summary: 'An IoT and cloud engineering prototype combining reliable physiological telemetry, Jakarta EE services, anomaly detection, experiment tracking and containerized deployment.'
+domain: 'Connected Healthcare · IoT · Machine Learning · Cloud Engineering'
+stack: ['Python', 'MQTT', 'Mosquitto', 'Node-RED', 'Java', 'Jakarta EE', 'WildFly', 'MongoDB', 'scikit-learn', 'MLflow', 'Docker', 'GitHub Actions', 'AWS Lightsail']
+date: 2026-11-01
+order: 2
+featured: true
 draft: false
 github: 'https://github.com/NourGaida/SmartCare'
 ---
 
-## Overview
+## Abstract
 
-SmartCare is an IoT-based patient monitoring and early-warning platform developed as an academic project at SUP'COM. It connects wearable-style sensor acquisition, real-time messaging, backend processing, and anomaly analysis to provide a centralized monitoring environment.
+SmartCare is a collaborative engineering project developed within the Cloud of Things course at SUP’COM (Team 9). It investigates how connected sensing, reliable event-driven communication, cloud services and machine learning can be combined into an experimental physiological monitoring platform. The system is designed around heart-rate and peripheral oxygen saturation (SpO₂) measurements, with separate responsibilities for data acquisition, validation, persistence, anomaly analysis and user-facing monitoring.
 
-An ESP32 equipped with a MAX30102 sensor acquires physiological measurements and transmits them through MQTT. A Node-RED gateway validates and normalizes incoming messages before forwarding them to the backend. The backend manages users, devices, measurements, business rules, and alerts, while a separate Python service performs asynchronous anomaly scoring.
+My focus includes the machine-learning lifecycle and its integration into the connected system: reproducible synthetic data generation, temporal feature engineering, Isolation Forest training, experiment tracking with MLflow, integration testing and cloud deployment work. The broader platform is a team achievement.
 
-The platform provides two Progressive Web Applications (PWAs): a front-office interface for monitored individuals and a back-office interface for monitoring professionals and administrators.
+The documented offline experiment generated 3,840 messages across 210 simulated sessions. After preprocessing, 2,970 temporal windows were available for training and evaluation. The held-out test experiment achieved an F1-score of 84.85% and ROC-AUC of 96.87%. These are synthetic-data engineering results, not evidence of clinical effectiveness.
 
-## System Architecture
+**3,840 messages · 210 simulated sessions · 7 scenarios · 10 temporal features · 96.87% test ROC-AUC**
 
-The platform follows a modular, event-driven architecture:
+## Motivation and engineering problem
 
-1. **IoT Acquisition:** An ESP32 reads physiological measurements from the MAX30102 sensor.
-2. **Messaging Layer:** MQTT transports raw sensor messages between the device, gateway, and backend.
-3. **Data Gateway:** Node-RED validates, normalizes, and routes incoming measurements.
-4. **Backend Services:** A Jakarta EE application deployed on WildFly handles persistence, business rules, access control, and alert generation.
-5. **Database:** MongoDB stores users, devices, measurements, anomaly scores, alerts, and configuration.
-6. **Anomaly Detection:** An independent Python service computes anomaly scores asynchronously.
-7. **User Interfaces:** Two PWAs provide monitoring and administration capabilities.
+A connected monitoring system is more than a sensor attached to a dashboard. It must account for unreliable communication, repeated messages, incomplete observations, device restarts, changing physiological signals and the possibility that individual components become unavailable. An apparently abnormal value can be a transmission problem, an invalid measurement or a genuine change in the simulated physiological state. Treating all three as equivalent would create misleading alerts.
 
-## Key Features
+SmartCare therefore separates transport reliability from signal validity and anomaly analysis. A gateway checks incoming messages, the backend independently enforces its own validation rules, and a machine-learning pipeline studies patterns in valid observations. This separation makes each component easier to test and prevents experimental ML from becoming a prerequisite for basic ingestion.
 
-- **Physiological Data Acquisition:** Collect sensor measurements using ESP32 and MAX30102.
-- **MQTT-Based Communication:** Exchange measurement data through a message broker.
-- **Data Validation and Normalization:** Use Node-RED as an ingestion gateway to validate incoming messages and standardize payloads.
-- **Centralized Backend:** Manage users, devices, measurements, configurations, and access permissions through a REST API.
-- **Automated Alerts:** Apply backend business rules to detect conditions requiring attention.
-- **Asynchronous Anomaly Analysis:** Compute anomaly scores through a separate Python service without blocking measurement ingestion or storage.
-- **Role-Based Interfaces:** Provide separate front-office and back-office experiences for monitored individuals, professionals, and administrators.
+The long-term hardware target includes an ESP32 and MAX30102 sensor. The documented experiments use a Python simulator, which allows controlled reproduction of normal and abnormal scenarios without collecting real patient data. The prototype is not a medical device.
 
-## Technical Implementation
+## System architecture
 
-### Backend and Data Management
+![SmartCare target system architecture](/images/smartcare/architecture.png)
+![SmartCare target system architecture](/images/smartcare/architecture2.png)
 
-Developed a Maven-based Jakarta EE application exposing REST endpoints through JAX-RS. Deployed on WildFly, the backend centralizes business logic, persistence, authorization, and communication with the anomaly analysis service.
+*Figure 1 — Architecture of the implemented components and planned integration paths.*
 
-MongoDB is used to organize platform data, including measurements, devices, users, alerts, and anomaly scores.
+The architecture separates five responsibilities: edge acquisition, messaging and validation, enterprise middleware, data persistence and monitoring intelligence. The browser is intended to access backend APIs rather than connect directly to the message broker. This allows the backend to own authorization and device-to-user relationships.
 
-### IoT and Messaging
+### Acquisition and MQTT transport
 
-The ESP32 acquires physiological measurements through the MAX30102 sensor and publishes them using MQTT.
+The Python simulator produces physiological telemetry and deliberately reproduces communication failures. MQTT provides lightweight asynchronous publish-subscribe communication, allowing the gateway, persistence service and analysis components to operate independently. Eclipse Mosquitto acts as the broker, while Node-RED provides a configurable validation and routing layer.
 
-Node-RED acts as a dedicated gateway, validating message structures, checking data quality, normalizing formats, and forwarding valid messages to the backend.
+MQTT QoS 1 provides at-least-once delivery. It does not guarantee exactly-once processing. A reconnect or retry can therefore result in repeated delivery of a logical sample. SmartCare addresses this at the application and database layers rather than assuming the network eliminates duplicates.
 
-### Anomaly Analysis
+### Gateway and message contracts
 
-A separate Python service processes stored physiological measurements and computes anomaly scores asynchronously. The backend remains responsible for storing the resulting scores and exposing them to the applications.
+The documented contract distinguishes raw, validated and rejected measurements. A measurement contains a schema version, device identifier, boot identifier, sequence number, UTC acquisition time, heart rate, SpO₂, quality information and source metadata. The boot identifier distinguishes restarts, while the sequence identifies observations within a boot.
 
-This separation ensures that measurement ingestion and normal platform operations do not depend on the availability of the anomaly analysis service.
+| Topic in documented contract | Purpose |
+|---|---|
+| `smartcare/v1/raw/{deviceId}` | Original telemetry |
+| `smartcare/v1/validated/{deviceId}` | Accepted measurements |
+| `smartcare/v1/rejected/{deviceId}` | Rejected payloads and reasons |
+| `smartcare/v1/detection/events` | Duration-based anomaly events |
+| `smartcare/v1/ml/predictions` | Proposed ML prediction stream |
 
-### Frontend Applications
+The gateway checks schema version, topic consistency, identifiers, sequence, timestamps, quality and acceptable ranges. These checks establish whether a measurement can be processed, not whether a person is healthy. Later branches may evolve this contract; the table describes the documented snapshot rather than a guarantee about the current deployed API.
 
-The platform includes two Progressive Web Applications:
+### Enterprise middleware
 
-- **Front Office:** Personal measurements, historical data, alerts, status, and device information.
-- **Back Office:** Monitoring dashboards for professionals and administrators, including users, measurements, anomaly scores, alerts, and device status.
+The Java backend uses Jakarta EE and WildFly. The Maven reactor separates the core library, identity and access management module, and API WAR. This modular structure allows shared ingestion and persistence logic to be reused without embedding it directly in HTTP resources.
 
-## Engineering Principles
+The MQTT receiver independently validates accepted messages. This defense-in-depth approach avoids treating a gateway as the sole authority on data integrity. Operational counters distinguish received, saved, duplicated, rejected and failed-to-store messages. Health endpoints help developers diagnose whether the database and ingestion components are functioning.
 
-- Separation of concerns between data acquisition, messaging, backend processing, and anomaly analysis.
-- Centralized business logic and access control in the backend.
-- Asynchronous anomaly processing to avoid blocking real-time measurement workflows.
-- Data validation at both gateway and backend levels.
-- Environment-based configuration to keep credentials and secrets outside the source code.
+### MongoDB persistence
 
-## Technology Stack
+MongoDB stores measurement documents and device-related information. In the documented ingestion design, a unique compound index on device identifier, boot identifier and sequence enforces logical sample uniqueness. A duplicate delivery is classified separately rather than stored as a second observation.
 
-**Embedded & IoT:** ESP32, MAX30102, MQTT
+Device ownership is resolved by the backend. The original contract intentionally does not trust a patient identifier supplied by an MQTT publisher. User records, assignments and device ownership are distinct concerns from the physiological stream. Later domain API and alert integration work must preserve this separation.
 
-**Data Processing:** Node-RED, Python
+### Patient and supervision interfaces
 
-**Backend:** Java 25, Jakarta EE 11, JAX-RS, WildFly 42, Maven
+The repository includes patient-facing and supervision PWA workspaces. The early documented version uses in-memory demo fixtures. The intended workflow is for authorized users to access measurements and relevant monitoring information through backend APIs. A functioning demo interface does not by itself establish live data integration or clinical alert delivery.
 
-**Database:** MongoDB
+## Reproducible simulation
 
-**Frontend:** Progressive Web Applications
+A major engineering challenge is testing abnormal situations consistently. Waiting for random faults makes debugging difficult and prevents reliable comparison between versions. The simulator therefore defines explicit scenarios.
 
-## Repository
+| Scenario | Purpose | Generated messages |
+|---|---|---:|
+| Normal | Normal-range simulated signals | 450 |
+| Spike | Short abnormal excursion | 780 |
+| Sustained | Persistent abnormal readings | 1,110 |
+| Missing | Sequence gaps | 450 |
+| Duplicates | Repeated logical measurements | 60 |
+| Disconnect | Interrupted communication | 450 |
+| Invalid | Invalid or missing signal values | 540 |
+| Total | 210 sessions | 3,840 |
 
-[View the source code on GitHub](https://github.com/NourGaida/SmartCare)
+![Distribution of synthetic measurements by scenario](/images/smartcare/scenario-distribution.png)
 
-**Note:** SmartCare is an educational prototype. Its physiological measurements and anomaly scores are experimental estimates and are not intended for clinical diagnosis.
+*Figure 2 — Recorded synthetic dataset distribution, with 30 sessions generated per scenario.*
+
+The offline generator reuses the simulator with an in-memory transport and virtual clock. This avoids dependence on a running broker during dataset construction. The report records identical SHA-256 fingerprints for two runs with the same settings, providing evidence of reproducibility. There were 3,450 normal and 390 abnormal point labels. The invalid scenario accounts for 90 missing values in each physiological signal.
+
+Transmission faults are not automatically physiological anomalies. Duplicate messages and missing observations need their own handling policies. This distinction is central to both the data pipeline and the evaluation design.
+
+## Machine learning and MLOps
+
+![Offline SmartCare MLOps pipeline](/images/smartcare/offline-pipeline.png)
+
+*Figure 3 — Documented offline workflow from simulation through feature engineering, training, evaluation and MLflow tracking.*
+
+The ML component studies whether unusual temporal patterns can be identified using an anomaly detector trained primarily on normal behavior. It is deliberately separate from deterministic duration-based rules. Rules offer explicit behavior; machine learning offers an experimental way to capture multivariate deviations. Neither replaces clinical judgment.
+
+### Temporal feature engineering
+
+An individual reading contains limited information about persistence and variation. The preprocessing pipeline therefore constructs sliding windows of five valid measurements within a session. Duplicates are removed using boot and sequence information. Ten features summarize the two signals: mean, standard deviation, minimum, maximum and the difference between the last and first observations for each signal.
+
+For a window of five values, the mean describes its central level, the standard deviation its variability, and the end-to-start difference its net change. The minimum and maximum preserve information about extreme values that an average could conceal. The same feature order must be preserved during inference.
+
+A window is not an independent clinical event. Consecutive windows overlap and share observations. Consequently, randomly splitting individual windows could allow almost identical examples into training and test sets. SmartCare instead uses a session-level split stratified by scenario.
+
+| Partition | Windows | Sessions | Anomaly windows |
+|---|---:|---:|---:|
+| Training | 2,079 | 126 | 441 |
+| Validation | 429 | 26 | 89 |
+| Test | 462 | 28 | 100 |
+| Total | 2,970 | 180 | 630 |
+
+The duplicate-only sessions do not contain enough distinct measurements to form five-observation windows. This explains the difference between 210 generated sessions and 180 sessions represented in the feature dataset. The report records a successful no-session-leakage check.
+
+### Isolation Forest
+
+Isolation Forest is an unsupervised anomaly-detection algorithm based on randomized partitioning. Unusual observations tend to be isolated with fewer splits than observations in dense regions of feature space. It is a practical baseline for tabular temporal summaries and does not require a large neural network or GPU.
+
+The documented scikit-learn pipeline combines StandardScaler with an Isolation Forest of 200 estimators, random seed 42 and automatic contamination configuration. Training uses 1,638 normal windows from the training partition. The scaler and estimator are fitted within the training pipeline rather than on the complete dataset.
+
+The anomaly score is the negative of the estimator's decision function, so higher values represent more unusual observations. The recorded threshold of 0.0754979655 was selected on validation data before test evaluation. This threshold belongs to the November 16 baseline; it is not a universal physiological threshold or a calibrated probability of disease.
+
+### Experiment tracking with MLflow
+
+The training workflow records parameters, metrics and model artifacts using MLflow. The documented environment uses MLflow 3.18.0 and a local SQLite tracking backend. The experiment is named `SmartCare-Anomaly-Detection`, with a baseline run named `IsolationForest-baseline-v1`.
+
+The local model bundle includes the fitted pipeline, the ordered feature names and the decision threshold. Keeping these together reduces the risk of training-serving skew. A model displayed as Ready in MLflow is evidence of a logged model, not proof of a production registry promotion or a successful online deployment.
+
+## Experimental evaluation
+
+![Validation and test anomaly detection metrics](/images/smartcare/model-metrics.png)
+
+*Figure 4 — Recorded validation and test results for the November 16 synthetic-data baseline.*
+
+| Metric | Validation | Held-out test |
+|---|---:|---:|
+| Precision | 84.09% | 85.71% |
+| Recall | 83.15% | 84.00% |
+| F1-score | 83.62% | 84.85% |
+| ROC-AUC | 96.66% | 96.87% |
+| Average precision | 89.97% | 92.18% |
+| False positives | 14 | 14 |
+| False negatives | 15 | 16 |
+
+Precision measures the fraction of flagged windows that are anomaly-labeled. Recall measures the fraction of anomaly-labeled windows detected. F1 combines the two through their harmonic mean. ROC-AUC measures ranking discrimination across thresholds; average precision summarizes the precision-recall curve. None of these metrics establishes real-patient diagnostic performance.
+
+![Held-out test confusion matrix](/images/smartcare/confusion-matrix.png)
+
+*Figure 5 — 348 true negatives, 14 false positives, 16 false negatives and 84 true positives on 462 test windows.*
+
+The detector identified 84 of the 100 anomaly-labeled test windows. Fourteen normal windows were incorrectly flagged. The remaining 16 anomaly windows were missed. This is a useful baseline for engineering comparison, but the missed windows demonstrate why an experimental model cannot be treated as a standalone safety mechanism.
+
+The labels were derived from simulated scenarios and physiological rules. Comparing a rule detector against labels defined using similar rules can structurally favor that detector. A stronger evaluation would use independently defined episodes, compare detection delay, and report false alarms per session in addition to window-level metrics.
+
+## From offline training to online inference
+
+The target online pipeline subscribes to validated telemetry, maintains a buffer for each device and boot, computes the same ten features and applies a versioned model. Predictions should be published asynchronously so that a slow or unavailable model does not block measurement ingestion.
+
+A robust prediction contract needs a stable prediction identifier, model version, window-ending sequence, score, threshold and timestamp. It must also define replay behavior and distinguish model anomalies from clinical alerts. A model score is not a clinical diagnosis.
+
+The November 16 report documents offline training as complete and online inference, persistence and alert integration as remaining work. Subsequent development has focused on integration and deployment, but this article does not claim that every prediction is persisted or that the complete clinical alert workflow has been validated. Those claims require a fresh end-to-end trace on the current revision.
+
+## Cloud deployment and DevOps
+
+The deployment work targets AWS Lightsail with containerized services. Docker and Compose help reproduce the runtime environment, while Caddy provides a reverse-proxy and HTTPS layer in the deployment design. Separating infrastructure configuration from application code helps the team manage service dependencies and upgrades.
+
+GitHub Actions supports automated checks across the repository. Maven builds the Java modules and runs tests, while Python tests cover simulator and ML behavior. Frontend and integration checks are also important because a successful individual service build does not prove that the distributed application works as a whole.
+
+A reliable deployment should verify the exact Git revision, container health, broker connectivity, database persistence, API responses and frontend access. ML verification additionally requires tracking the model version, confirming that predictions reach the intended consumer, and checking that invalid or duplicate events do not produce misleading results.
+
+The project has involved cloud setup and CI debugging. The current production revision, deployment health and complete online MLOps lifecycle are not independently verified in this portfolio snapshot.
+
+## Engineering challenges and lessons learned
+
+The project illustrates several practical differences between developing a model and engineering a connected system. Dependency conflicts motivated a dedicated Python virtual environment. A training-script indentation issue was corrected in the MLflow integration. A tracking backend problem led to using SQLite, and model serialization required targeted handling of a locally trained estimator's internal type. Windows-specific tracking warnings were documented rather than interpreted as proof of failed training.
+
+Distributed systems introduce additional challenges: duplicate delivery, inconsistent contracts, reconnect behavior, service startup order and the distinction between a successful build and a successful integration test. Observability is therefore part of the design, not an optional final feature. Logs and counters should make it possible to trace a logical measurement from publication through validation, persistence and analysis.
+
+## Roadmap and limitations
+
+![SmartCare MLOps roadmap from the progress report](/images/smartcare/roadmap.png)
+
+*Figure 6 — Historical November 16 roadmap, not a live completion dashboard.*
+
+The next validation priorities are online/offline feature parity, reliable prediction persistence, comparison of machine learning with duration-based rules, model lineage, drift monitoring and rollback. Hardware acquisition and realistic independent data would be needed to characterize performance beyond the simulator. Access control, privacy and alert governance require explicit verification before any real-world healthcare use.
+
+## Personal contributions
+
+Within this team project, my work focuses on the intersection of connected systems and machine learning: designing reproducible experiments, transforming simulated telemetry into temporal features, evaluating anomaly detection, tracking experiments and working on integration, CI and cloud deployment. The experience has strengthened my understanding of how model behavior depends on upstream data quality and downstream system reliability.
+
+SmartCare complements my medical imaging research by addressing a different healthcare engineering problem: continuous telemetry and distributed monitoring rather than offline image segmentation.
+
+## Repository and demonstration
+
+[Explore SmartCare on GitHub](https://github.com/NourGaida/SmartCare)
+
+The figures and quantitative results in this article are drawn from the SmartCare illustrated MLOps progress report and repository documentation dated November 16, 2026. They represent a documented development milestone, not a fresh audit of the latest branch.
+
+*Academic research and engineering prototype. All reported ML results use synthetic data. Not intended for diagnosis, clinical triage or treatment decisions.*
