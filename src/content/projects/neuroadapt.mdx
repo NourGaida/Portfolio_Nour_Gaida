@@ -1,163 +1,352 @@
 ---
-title: 'NeuroAdapt: Adaptive Multimodal Brain MRI Segmentation'
-summary: 'An explainable deep learning framework for brain tumor segmentation using multimodal MRI, adaptive feature fusion, and uncertainty estimation.'
-domain: 'Medical Imaging · Deep Learning · Segmentation'
-stack: ['PyTorch', '3D Deep Learning', 'Multimodal MRI', 'U-Net', 'Attention Mechanisms', 'Explainable AI']
+title: 'NeuroAdapt — Adaptive Brain MRI Segmentation with Foundation Models'
+summary: 'A research-driven AI framework and interactive 3D neuroimaging studio for multimodal brain tumor segmentation, missing-modality robustness and scientific visualization.'
+domain: 'Medical Imaging · Foundation Models · Scientific Visualization'
+stack: ['Python', 'PyTorch', 'DINOv2', 'U-Net', 'FastAPI', 'React', 'TypeScript', 'VTK.js', 'Docker', 'Kaggle']
 date: 2026-09-12
 order: 1
 featured: true
 draft: false
-# github: 'https://github.com/NourGaida/Adaptive-and-Uncertainty-Aware-Brain-MRI-Segmentation-with-Foundation-Models.git'
+github: 'https://github.com/NourGaida/Adaptive-and-Uncertainty-Aware-Brain-MRI-Segmentation-with-Foundation-Models'
 ---
 
-## Overview
+## Abstract
 
-NeuroAdapt is a research-oriented deep learning project focused on **multimodal brain tumor segmentation** from magnetic resonance imaging (MRI).
+NeuroAdapt is an independent research and software engineering project investigating robust multimodal brain tumor segmentation with vision foundation models. Its central question is whether a model can exploit complementary MRI contrasts without requiring every input channel to be present at inference time. The project combines a reproducible PyTorch experimental pipeline with NeuroAdapt Studio, a full-stack interactive environment for examining MRI-derived geometry, segmentation masks and experimental evidence.
 
-The project explores how complementary information from four MRI sequences — **T1, T1ce, T2, and FLAIR** — can be combined to produce more reliable voxel-level tumor segmentation.
+The current experiments use 57,195 HDF5 slices distributed across 369 MRI volumes. An improved U-Net baseline achieved 70.59% mean Dice on the internal test partition. A hybrid residual CNN and frozen DINOv2 architecture with availability-aware spatial fusion achieved 71.17%, while training approximately 9.81% of its parameters. All 15 nonempty input availability configurations were evaluated. In particular, channels 0 and 2 alone yielded 69.78% Dice. These results motivate further controlled experiments rather than establish clinical effectiveness or independent superiority of the fusion mechanism.
 
-Rather than treating all modalities as equally informative, NeuroAdapt investigates an adaptive fusion strategy that learns to capture modality-specific features and combine them according to their relevance.
+## Research context and motivation
 
-The long-term objective is to move beyond segmentation alone by providing additional information about model confidence, modality contributions, and tumor-region measurements.
+Magnetic resonance imaging provides multiple views of the same anatomy through different acquisition contrasts. Conventional brain tumor imaging commonly uses T1, contrast-enhanced T1, T2 and FLAIR. Each contrast emphasizes different tissue characteristics. Combining them can help a segmentation model distinguish heterogeneous tumor regions from surrounding structures. However, a model trained exclusively on complete inputs may be vulnerable when a sequence is unavailable.
 
-![NeuroAdapt multimodal MRI illustration](/images/neuroadapt/multimodal-mri-overview.png)
+Segmentation differs from image classification: the output must identify spatial regions rather than assign a single label to an examination. This makes boundary preservation, spatial alignment and class imbalance central concerns. Small abnormal regions may contribute very little to an ordinary pixel-averaged loss, even when their accurate detection is important. NeuroAdapt addresses these challenges through foreground-aware sampling, overlap-based optimization and explicit input availability.
 
-<small>Conceptual illustration of multimodal MRI inputs and the intended segmentation outputs. Not an actual model prediction.</small>
+The project asks three related questions. Can pretrained visual representations complement local CNN features in MRI? Can spatially varying modality weights preserve useful information under incomplete inputs? Can the resulting predictions be made inspectable through a reproducible visualization platform? The first two require matched experimental controls; the third is addressed by the implemented Studio prototype.
 
-## Problem and motivation
+## Dataset exploration and reproducible preprocessing
 
-Brain tumor segmentation is a challenging medical imaging task. Tumors can have irregular boundaries, heterogeneous tissue composition, and substantial variation in appearance across patients.
+The experiments use a BraTS2020-derived HDF5 conversion. Each slice contains an image array of shape 240 × 240 × 4 and a mask array of shape 240 × 240 × 3. A complete volume contains 155 slices. The original BraTS benchmark is a multimodal brain tumor segmentation dataset; the conversion's exact channel ordering and mask semantics have not yet been verified against source NIfTI files.
 
-Each MRI sequence captures complementary anatomical or pathological information:
+| Partition | Volumes | Slices |
+|---|---:|---:|
+| Training | 258 | 39,990 |
+| Validation | 55 | 8,525 |
+| Internal test | 56 | 8,680 |
+| Total | 369 | 57,195 |
 
-- **T1:** Provides anatomical context and structural information.
-- **T1ce:** Highlights contrast-enhancing tumor components.
-- **T2:** Provides information about tissue water content and abnormalities.
-- **FLAIR:** Helps reveal edema and other hyperintense pathological regions.
+The split is frozen at volume level using seed 42. This prevents slices belonging to the same volume from crossing partitions. Verification of unique patient identities remains necessary before asserting patient-level independence. The internal test set has been used in successive experiments and is not an untouched external validation cohort.
 
-Combining these sequences can provide a more comprehensive representation than relying on a single modality.
+The exploration stage checks array dimensions, intensity distributions, finite values and binary mask values. One inspected slice contained 1,111 positive pixels in mask channel 1 and none in channels 0 and 2. This is an important reason not to assume the provisional whole-tumor, tumor-core and enhancing-tumor labels are correct. Sample intensity statistics also indicated prior standardization, motivating avoidance of automatic redundant normalization in the revised CNN pipeline.
 
-However, multimodal learning introduces several challenges:
+![Dataset audit](/images/neuroadapt/data-audit.png)
 
-- Learning complementary rather than redundant representations.
-- Handling differences in intensity and image characteristics.
-- Preserving spatial information during feature fusion.
-- Maintaining robustness when one or more modalities are unavailable or less informative.
-- Understanding the confidence and contribution of each modality in the final prediction.
+*Figure 1 — Recorded dataset audit from the revised baseline experiment.*
 
-**NeuroAdapt investigates these challenges through adaptive multimodal representation learning and uncertainty-aware segmentation.**
+The loader converts HDF5 arrays from height–width–channel layout into channel-first PyTorch tensors. MRI and masks receive synchronized horizontal flips during training. Validation and test inputs remain unaugmented. Native 240 × 240 resolution preserves small structures that may disappear when masks are downsampled. No new spatial registration or physical resampling is claimed for the converted data.
 
-## Technical approach
+## From an unsuccessful baseline to a reproducible segmentation model
 
-The proposed architecture follows four main stages.
+The initial experiment used a two-dimensional U-Net at 128 × 128 resolution and five training epochs. Its training loss decreased, but all three reported Dice and IoU scores were zero. A decreasing loss alone was therefore insufficient evidence of useful segmentation. This result motivated inspection of foreground imbalance, resolution, prediction thresholds and checkpoint selection.
 
-### 1. Multimodal MRI preprocessing
+The revised V2 experiment used native resolution, a lightweight U-Net with group normalization, foreground-balanced sampling, weighted binary cross-entropy and soft Dice loss. Checkpoints were selected using validation Dice rather than loss alone. Thresholds were selected on validation and then applied to the internal test set. These changes were introduced together, so the improvement cannot be attributed to any single intervention.
 
-The four MRI sequences are prepared and spatially aligned to ensure that corresponding voxels represent the same anatomical locations.
+![V2 training history](/images/neuroadapt/v2-training.png)
 
-The preprocessing pipeline is designed to include:
+*Figure 2 — Recorded training and validation history.*
 
-- MRI volume loading and quality inspection.
-- Spatial registration and resampling.
-- Intensity normalization.
-- Brain-region cropping and patch extraction.
-- Data augmentation to improve generalization.
+![V2 threshold selection](/images/neuroadapt/v2-thresholds.png)
 
-### 2. Pretrained medical vision encoder
+*Figure 3 — Validation-based threshold selection.*
 
-A pretrained medical imaging encoder is explored as the feature extraction backbone.
+![V2 test performance](/images/neuroadapt/v2-performance.png)
 
-Its purpose is to learn meaningful anatomical and pathological representations from the MRI volumes while reducing the need to learn all visual features from scratch.
+*Figure 4 — Internal-test performance of the revised baseline.*
 
-The initial implementation can also use a CNN-based encoder as a baseline or fallback.
+## Hybrid foundation-model architecture
 
-### 3. Adaptive modality fusion
+NeuroAdapt V5 extends the baseline with a shared modality-specific residual CNN and a frozen DINOv2 ViT-S/14 encoder. The CNN processes each input channel separately using shared weights. Its four feature stages have widths 24, 48, 96 and 192, with spatial downsampling between stages. Residual connections facilitate feature learning, while group normalization is suitable for the small batches imposed by GPU memory constraints.
 
-This is the central research component of NeuroAdapt.
+DINOv2 provides a complementary representation learned through self-supervised visual pretraining on natural images. It is not a medically pretrained encoder. For the foundation branch, each grayscale MRI slice is resized to 224 × 224, min-max scaled, replicated into three channels and normalized using the encoder's RGB preprocessing constants. The 14-pixel patch size produces a 16 × 16 token grid. The class token is excluded, and the remaining spatial tokens are reshaped into feature maps, projected to 192 channels and interpolated to match the deepest CNN stage. A residual block merges these representations before fusion.
 
-Instead of simply concatenating the four modality representations, the proposed fusion module explores:
+The pretrained encoder remains frozen and in evaluation mode. This reduces trainable parameter count and avoids full-model backpropagation through the Transformer, although it does not eliminate its forward computation cost. The local CNN preserves spatial detail while the Transformer supplies broader within-slice context. The current model is two-dimensional; it does not learn explicit inter-slice context.
 
-- Modality-specific feature extraction.
-- Spatial attention to emphasize relevant regions.
-- Reliability-aware weighting of modality features.
-- Modality-availability masks to account for missing inputs.
-
-The objective is to allow the network to adapt how information from T1, T1ce, T2, and FLAIR contributes to the final representation.
-
-### 4. Segmentation decoder
-
-A lightweight U-Net-style decoder uses the fused representations to generate voxel-level segmentation predictions.
-
-The intended outputs include:
-
-- **Whole Tumor (WT):** The complete tumor region.
-- **Tumor Core (TC):** The tumor core, excluding surrounding edema.
-- **Enhancing Tumor (ET):** The contrast-enhancing tumor region.
-
-Additional explainability outputs are also being explored:
-
-- Voxel-level uncertainty maps.
-- Modality-contribution visualizations.
-- Quantitative tumor-region measurements.
-
-## Dataset and preprocessing
-
-The project plans to use the **BraTS (Brain Tumor Segmentation) dataset**, a benchmark for multimodal brain tumor segmentation.
-
-Each subject provides four complementary MRI sequences:
-
-| Modality | Information |
+| Architecture property | Value |
 |---|---|
-| T1 | Anatomical structure |
-| T1ce | Contrast-enhancing regions |
-| T2 | Tissue and fluid abnormalities |
-| FLAIR | Edema and hyperintense regions |
+| Foundation encoder | DINOv2 ViT-S/14 |
+| CNN feature widths | 24 / 48 / 96 / 192 |
+| Input channels | 4 |
+| Output channels | 3 |
+| Total parameters | 24,456,431 |
+| Trainable parameters | 2,399,855 |
+| Trainable fraction | 9.81% |
 
-The preprocessing pipeline will ensure consistent spatial dimensions, intensity normalization, and alignment across modalities.
+## Availability-aware adaptive spatial fusion
 
-Data partitioning will be performed at the **patient level** to prevent slices or patches from the same subject leaking across training, validation, and test sets.
+At each encoder scale, the model constructs a context representation by averaging the features of available modalities. A learned scoring network receives each modality's features together with this shared context. Two pointwise convolutions and a GELU activation produce a spatial score, supplemented by a learned modality bias.
 
-## Experiments and evaluation
+For spatial position p and modality m, let a_m be a binary availability indicator and s_m(p) the learned score. The normalized weight is:
 
-The experimental plan is designed to evaluate the contribution of each architectural component independently.
+```text
+alpha_m(p) = a_m exp(s_m(p)) / sum_j [a_j exp(s_j(p))]
+F_fused(p) = sum_m [alpha_m(p) F_m(p)]
+```
 
-| Experiment | Objective |
+The implementation uses masked softmax, setting unavailable scores to negative infinity before normalization. At least one channel must be available. Consequently, unavailable modalities receive zero weight and the remaining weights sum to one. A unit check verifies both properties. Unlike a single global modality weight, this mechanism can assign different relative importance at different spatial locations and feature scales.
+
+Fused features are passed to the residual decoder through skip connections. Bilinear upsampling and concatenation progressively recover spatial resolution. A final pointwise convolution generates three logits per pixel, converted to probabilities through sigmoid activation. The channels are modeled independently rather than through a mutually exclusive softmax. Exported fusion maps describe the model's internal weighting, not causal explanations or calibrated confidence.
+
+## Training strategy and optimization
+
+Training uses a foreground-balanced replacement sampler with 65% probability mass assigned to slices containing annotated foreground and 35% to empty slices. This increases exposure to tumor regions without eliminating negative examples. Positive-class weights are calculated from training mask frequencies using the square root of the negative-to-positive ratio, clipped between 1 and 20.
+
+The objective combines soft Dice loss and weighted binary cross-entropy:
+
+```text
+Loss = 0.7 × (1 − mean soft Dice) + 0.3 × weighted BCE
+```
+
+Dice directly encourages spatial overlap, while BCE supplies pixel-level supervision. The combination addresses imbalance without relying exclusively on either objective. Modality dropout samples from all nonempty availability patterns, with an additional 50% probability of restoring all four channels. The network therefore learns both complete and incomplete input conditions. The availability mask is explicitly supplied to the fusion mechanism.
+
+| Training setting | V5 |
 |---|---|
-| E1 — Baseline | Establish a four-channel U-Net baseline. |
-| E2 — Pretrained encoder | Evaluate pretrained feature representations. |
-| E3 — Adaptive fusion | Measure the contribution of attention-based modality fusion. |
-| E4 — Modality dropout | Investigate robustness to missing MRI sequences. |
-| E5 — Uncertainty estimation | Analyze prediction confidence and uncertain regions. |
+| Random seed | 42 |
+| Batch size | 4 |
+| Epochs | 30 |
+| Steps per epoch | 600 |
+| Initial learning rate | 0.0003 |
+| Optimizer | AdamW |
+| Weight decay | 0.0001 |
+| Schedule | Cosine annealing to 0.00001 |
+| Gradient clipping | 5 |
+| Precision | CUDA mixed precision |
 
-The evaluation will consider:
+Validation is performed at epoch 1 and every third epoch, including the final epoch, across seven predefined availability patterns. The best checkpoint was obtained at epoch 30, with a validation selection score of approximately 0.5129. This score aggregates incomplete-input conditions and should not be confused with the full-input internal-test Dice. The final channel thresholds selected on validation were 0.8, 0.5 and 0.8.
 
-- **Dice Similarity Coefficient (DSC):** Measures overlap between predicted and reference segmentation.
-- **Hausdorff Distance 95 (HD95):** Evaluates boundary discrepancies.
-- **Sensitivity and precision:** Assess tumor-region detection.
-- **Region-wise evaluation:** Separate assessment of WT, TC, and ET.
+![V5 training history](/images/neuroadapt/nb05-cell12-output24.png)
 
-Qualitative analysis will include MRI slices, ground-truth masks, predicted segmentation overlays, and uncertainty visualizations.
+*Figure 5 — Recorded Notebook 05 training history.*
 
-*Quantitative results will be added after the experiments have been completed.*
+## Experimental evaluation
 
-## Challenges and lessons learned
+Predictions are evaluated at volume level by accumulating voxel counts across slices. Dice measures twice the intersection divided by the sum of predicted and reference foreground sizes. IoU divides the intersection by the union. Precision measures the fraction of predicted foreground that matches the reference, while recall measures the fraction of reference foreground recovered. These complementary metrics help distinguish over-segmentation from missed regions.
 
-The project addresses several important research challenges:
+| Metric | U-Net V2 | NeuroAdapt V5 |
+|---|---:|---:|
+| Mean Dice | 70.59% | 71.17% |
+| Mean IoU | 59.57% | 59.36% |
+| Precision | 74.31% | 73.65% |
+| Recall | 74.73% | 74.63% |
+| Channel 0 Dice | 62.68% | 66.46% |
+| Channel 1 Dice | 74.01% | 72.94% |
+| Channel 2 Dice | 75.07% | 74.12% |
 
-- **Multimodal representation learning:** Combining complementary information without losing modality-specific characteristics.
-- **Class imbalance:** Learning from tumor regions that occupy a relatively small portion of MRI volumes.
-- **Spatial consistency:** Preserving voxel-level alignment throughout the architecture.
-- **Missing modalities:** Investigating how the model behaves when an MRI sequence is unavailable.
-- **Model reliability:** Distinguishing confident predictions from uncertain segmentation regions.
+V5 improves mean Dice by approximately 0.58 percentage points and channel 0 Dice by 3.78 points. Other channels and metrics regress slightly. The result is therefore a modest aggregate improvement rather than uniform superiority. The experiments differ in architecture and training protocol, and no statistical significance test or repeated-seed analysis has established a reliable improvement.
 
-These challenges motivate the exploration of adaptive fusion, modality dropout, and uncertainty estimation.
+![V5 qualitative output for volume 1](/images/neuroadapt/v5-case-1.png)
 
-## Repository and demo
+*V5 qualitative output for volume 1 — archived research example.*
 
-The implementation, experiments, and documentation will be organized in the project repository.
+![V5 qualitative output for volume 17](/images/neuroadapt/v5-case-17.png)
 
-- **Source code:** [GitHub — NeuroAdapt](https://github.com/NourGaida/Adaptive-and-Uncertainty-Aware-Brain-MRI-Segmentation-with-Foundation-Models.git)
-- **Experiments:** Training configurations, evaluation scripts, and qualitative visualizations.
-- **Documentation:** Architecture, preprocessing, and experimental methodology.
+*V5 qualitative output for volume 17 — archived research example.*
 
-*Project status: Research and implementation in progress.*
+## Robustness to missing MRI modalities
+
+Four input channels produce 15 nonempty availability configurations. The following table reports the archived validation-tuned mean Dice across segmentation channels. Each bit corresponds to MRI channels 0 through 3, in that order.
+
+| Availability | Mean Dice |
+|---|---:|
+| `1111` | 71.17% |
+| `1011` | 70.96% |
+| `1110` | 70.34% |
+| `1010` | 69.78% |
+| `0111` | 67.34% |
+| `0011` | 66.89% |
+| `0110` | 61.33% |
+| `0010` | 58.86% |
+| `1101` | 52.06% |
+| `1001` | 51.06% |
+| `1100` | 49.53% |
+| `1000` | 47.46% |
+| `0101` | 47.19% |
+| `0001` | 44.09% |
+| `0100` | 34.23% |
+
+![Missing modality robustness](/images/neuroadapt/v5-robustness.png)
+
+*Figure 6 — Measured robustness across input availability configurations.*
+
+Channels 0 and 2 together retain 69.78% Dice, only 1.39 percentage points below complete inputs. The weakest single-channel configuration is channel 1 alone, at approximately 34.23%. These results indicate that the available information depends strongly on the specific combination, not simply the number of inputs. They do not establish the clinical importance of a named MRI sequence because channel mapping remains unverified.
+
+Only the adaptive pretrained configuration was trained in the supplied V5 run. Early fusion, uniform fusion, adaptive fusion without pretraining and no-dropout controls remain necessary to isolate the effect of each design decision. Future comparisons should use identical data splits, sampling budgets, threshold selection procedures and multiple seeds.
+
+## From slices to three-dimensional geometry
+
+Notebook 04 reconstructs complete volumes by sorting HDF5 slices by their slice identifiers and stacking the image and mask arrays. The resulting voxel grid supports three-dimensional visualization without requiring a full 3D segmentation network. An approximate brain-support surface is extracted from the image data, and marching cubes converts binary support and segmentation regions into polygonal surfaces. Separate meshes preserve the ability to display reference and predicted regions independently.
+
+The reconstructed support is not a validated anatomical brain segmentation. Physical voxel spacing and anatomical orientation are not established by the HDF5 conversion, so the viewer uses voxel coordinates rather than millimeters or anatomical direction labels. This distinction is essential for scientifically honest visualization.
+
+![MRI-derived approximate brain support and tumor geometry](/images/neuroadapt/reconstruction-3d.webp)
+
+*MRI-derived approximate brain support and tumor geometry — archived research example.*
+
+![Volume 1, four MRI channels and reference overlays](/images/neuroadapt/case-1-overlay.webp)
+
+*Volume 1, four MRI channels and reference overlays — archived research example.*
+
+![Volume 17, four MRI channels and reference overlays](/images/neuroadapt/case-17-overlay.webp)
+
+*Volume 17, four MRI channels and reference overlays — archived research example.*
+
+![Volume 1 reconstruction notebook MRI comparison](/images/neuroadapt/case-1-mri.png)
+
+*Volume 1 reconstruction notebook MRI comparison — archived research example.*
+
+![Volume 17 reconstruction notebook MRI comparison](/images/neuroadapt/case-17-mri.png)
+
+*Volume 17 reconstruction notebook MRI comparison — archived research example.*
+
+## NeuroAdapt Studio — interactive demonstration
+
+NeuroAdapt Studio is the engineering counterpart of the research pipeline. It provides a local interactive workstation rather than a static notebook gallery. The interface uses an anatomical pink brain material, dark organic textures and editorial typography to create a distinctive research environment. Scientific image canvases remain neutral to preserve readability.
+
+<video
+  controls
+  playsInline
+  preload="metadata"
+  style={{
+    width: '100%',
+    borderRadius: '6px'
+  }}
+>
+  <source
+    src="/videos/neuroadapt-demo.mp4"
+    type="video/mp4"
+  />
+  Your browser does not support embedded video.
+</video>
+
+*NeuroAdapt Studio — Interactive demonstration
+of multimodal MRI exploration, three-dimensional
+reconstruction and adaptive segmentation.*
+### Brain Studio
+
+The central workspace renders MRI-derived brain-support and tumor meshes with independent visibility and opacity controls. Camera rotation, zoom and clipping allow inspection of internal structures. Selecting a point on the mesh synchronizes the voxel-space slice location. This connects a three-dimensional overview with the underlying image data rather than treating the reconstruction as an isolated illustration.
+
+### MRI Explorer
+
+The MRI Explorer presents synchronized views of the four channels from the same examination. Users can inspect differences in contrast and compare corresponding spatial locations. The workspace is designed to support reference and prediction overlays without implying that different channels represent different dates.
+
+### Segmentation Lab
+
+This workspace compares model predictions with reference masks. Probability thresholds can be adjusted and overlap metrics recalculated, allowing inspection of how threshold selection changes predicted regions. The interactive metrics are case-specific and should not be confused with aggregate test-set performance.
+
+### Adaptive Fusion Lab
+
+The V5 research archive includes spatial fusion weights and aggregate robustness measurements for all 15 input configurations. These provide the evidence required for a fusion analysis workspace. The latest local integration of those artifacts has not been independently verified here. A map exported for complete inputs must not be presented as a map computed under a different availability configuration.
+
+### Uncertainty Explorer
+
+This workspace represents the next research direction: predictive uncertainty and calibration. Probability maps alone are not calibrated uncertainty estimates. Future experiments may evaluate stochastic inference or ensembles, calibration metrics and the relationship between uncertainty and segmentation errors.
+
+### Research Analytics
+
+Research Analytics connects the application to archived training histories and evaluation results. Its purpose is to make experimental evidence accessible alongside individual case visualization. Aggregate results, selected case scores and validation scores must remain clearly separated.
+
+### Brain Evolution
+
+Longitudinal analysis is a planned capability rather than a validated current feature. Comparing repeated examinations requires known patient identities, acquisition dates, spatial registration and an appropriate longitudinal cohort. Predicting future progression additionally requires meaningful outcome definitions and independent validation. The current BraTS-derived data do not establish those prerequisites.
+
+### Case Library
+
+The case library provides structured access to imported cases and their available artifacts. Two real volumes, 1 and 17, were used in initial local verification. Their exported V2 case Dice scores were 87.98% and 77.67%, respectively. These examples demonstrate visualization and metric consistency, not representative population performance.
+
+## Full-stack architecture and reproducibility
+
+The system separates computationally intensive GPU training from local visualization. Kaggle notebooks produce versioned checkpoints, experiment CSVs, configuration metadata, MRI bundles and optional fusion maps. The local importer validates artifacts and prepares geometry. FastAPI exposes the imported data to a React and TypeScript frontend, where VTK.js provides interactive scientific rendering.
+
+```text
+Kaggle GPU research notebooks
+        |
+        v
+Versioned experiment archives
+        |
+        v
+Local artifact validation and mesh preparation
+        |
+        v
+FastAPI services --> React / TypeScript --> VTK.js
+        |
+        v
+Case metadata and research analytics
+```
+
+This architecture addresses the practical constraint of developing on a CPU-compatible local machine without downloading the entire training dataset. Python and PyTorch support experimentation, FastAPI provides typed API contracts, TypeScript helps maintain frontend consistency, and VTK.js supports geometry-oriented visualization. Docker Compose provides a deployment configuration, although container execution was not verified in the initial report.
+
+The initial implementation report records 33 passing Python tests, 12 passing frontend tests and a successful real-case Chrome test. Linting, type checking and the production build also passed. The V2 checkpoint was loaded strictly and produced finite probabilities on a real MRI slice using CPU inference. These are reported historical verification results, not a fresh test of the current repository.
+
+## Technical challenges and lessons learned
+
+The initial zero-overlap baseline demonstrated the importance of examining predictions rather than relying on loss curves. Foreground imbalance and downsampling motivated a revised training pipeline. The foundation-model experiment introduced a different challenge: balancing pretrained representation capacity with memory and computational cost. Freezing the encoder made the experiment feasible while retaining a trainable CNN and decoder.
+
+A second challenge was connecting offline model outputs to an interactive application. Exporting selected cases and structured metadata allows the viewer to operate independently of the full dataset. Maintaining consistent voxel coordinates across meshes, masks and MRI slices is more important than decorative rendering. Scientific provenance also matters: model versions, thresholds and availability patterns must accompany the displayed outputs so that a visualization can be traced to its underlying experiment.
+
+## Research roadmap and limitations
+
+The next phase will investigate matched fusion ablations, parameter-efficient fine-tuning and inter-slice context through 2.5D architectures. Further work will quantify predictive uncertainty and calibration. Longitudinal analysis requires a separate suitable dataset and registration protocol. Physical measurements and named segmentation regions remain conditional on source-data verification.
+
+NeuroAdapt is a research prototype, not a clinically validated diagnostic or treatment-planning tool. Its internal test results should not be interpreted as clinical accuracy. The current contribution is a working research-to-visualization workflow and an initial measured study of incomplete multimodal segmentation.
+
+## Personal contributions
+
+My work spans dataset exploration, reproducible preprocessing, baseline debugging, model architecture design, experimental evaluation, missing-modality analysis, three-dimensional reconstruction and the development of a full-stack scientific visualization platform. The project brings together my interests in medical imaging, deep learning, neuroscience and software engineering, with an emphasis on making research results inspectable rather than presenting metrics in isolation.
+
+## Repository
+
+[Explore NeuroAdapt on GitHub](https://github.com/NourGaida/Adaptive-and-Uncertainty-Aware-Brain-MRI-Segmentation-with-Foundation-Models)
+
+## Supplementary notebook figures
+
+Additional archived outputs from the executed experiments are provided below for inspection.
+
+![Archived notebook output nb03-cell11-output0.png](/images/neuroadapt/nb03-cell11-output0.png)
+
+*Supplementary archived output: nb03-cell11-output0.png.*
+
+![Archived notebook output nb03-cell13-output1.png](/images/neuroadapt/nb03-cell13-output1.png)
+
+*Supplementary archived output: nb03-cell13-output1.png.*
+
+![Archived notebook output nb03-cell13-output5.png](/images/neuroadapt/nb03-cell13-output5.png)
+
+*Supplementary archived output: nb03-cell13-output5.png.*
+
+![Archived notebook output nb03-cell15-output0.png](/images/neuroadapt/nb03-cell15-output0.png)
+
+*Supplementary archived output: nb03-cell15-output0.png.*
+
+![Archived notebook output nb03-cell15-output1.png](/images/neuroadapt/nb03-cell15-output1.png)
+
+*Supplementary archived output: nb03-cell15-output1.png.*
+
+![Archived notebook output nb03-cell4-output2.png](/images/neuroadapt/nb03-cell4-output2.png)
+
+*Supplementary archived output: nb03-cell4-output2.png.*
+
+![Archived notebook output nb04-cell8-output1.png](/images/neuroadapt/nb04-cell8-output1.png)
+
+*Supplementary archived output: nb04-cell8-output1.png.*
+
+![Archived notebook output nb04-cell8-output4.png](/images/neuroadapt/nb04-cell8-output4.png)
+
+*Supplementary archived output: nb04-cell8-output4.png.*
+
+![Archived notebook output nb05-cell14-output1.png](/images/neuroadapt/nb05-cell14-output1.png)
+
+*Supplementary archived output: nb05-cell14-output1.png.*
+
+![Archived notebook output nb05-cell14-output2.png](/images/neuroadapt/nb05-cell14-output2.png)
+
+*Supplementary archived output: nb05-cell14-output2.png.*
+
