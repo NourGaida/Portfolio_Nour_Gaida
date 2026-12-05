@@ -29,4 +29,4 @@ Example CSS:
 }
 ```
 
-These SVGs are clean, editable placeholders using organization names/initials. They are **not official logo artwork**. Replace each SVG with an official logo file when you obtain it, keeping the same filename and path; the code will not need to change.
+These SVGs are clean, editable placeholders using organization names/initials. 
