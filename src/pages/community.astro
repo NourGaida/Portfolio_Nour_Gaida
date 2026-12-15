@@ -1,0 +1,60 @@
+
+---
+import SiteLayout from '../layouts/SiteLayout.astro';
+
+const communityActivities = [
+  // COPY YOUR EXISTING communityActivities ARRAY HERE
+];
+---
+
+<SiteLayout crumbs={[{ label: 'Home' }, { label: 'Community' }]}>
+  <section>
+    <h1 class="section-title !text-[2rem]">
+      Community, Leadership & Social Impact
+    </h1>
+
+    <p class="mt-4 max-w-3xl text-lg leading-relaxed text-muted">
+      Beyond engineering, I believe in sharing knowledge,
+      building communities, encouraging innovation, and
+      contributing to initiatives with a positive social impact.
+      These experiences have helped me develop my leadership,
+      communication, teamwork, and organizational skills.
+    </p>
+
+    <div class="mt-10 space-y-14">
+      {communityActivities.map((activity) => (
+        <article>
+          <p class="text-sm font-medium text-muted">
+            {activity.category}
+          </p>
+
+          <h2 class="mt-1 font-serif text-xl font-semibold">
+            {activity.title}
+          </h2>
+
+          <p class="mt-3 max-w-3xl leading-relaxed">
+            {activity.description}
+          </p>
+
+          <div
+            class:list={[
+              'mt-5 grid gap-4',
+              activity.images.length === 1
+                ? 'grid-cols-1 max-w-md'
+                : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3',
+            ]}
+          >
+            {activity.images.map((src, index) => (
+              <img
+                src={src}
+                alt={`${activity.title} — photo ${index + 1}`}
+                class="h-56 w-full rounded-xl border border-line object-cover"
+                loading="lazy"
+              />
+            ))}
+          </div>
+        </article>
+      ))}
+    </div>
+  </section>
+</SiteLayout>
