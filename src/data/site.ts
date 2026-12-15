@@ -29,6 +29,7 @@ export const site = {
     { label: 'Home', href: '/', icon: 'home' },
     { label: 'Projects', href: '/projects/', icon: 'folder' },
     { label: 'Experience', href: '/experience/', icon: 'briefcase' },
+    {label: 'Community', href: '/community/', icon: 'users'},
     { label: 'About', href: '/about/', icon: 'user' },
   ],
 
