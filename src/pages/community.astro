@@ -3,27 +3,7 @@
 import SiteLayout from '../layouts/SiteLayout.astro';
 
 const communityActivities = [
-  // COPY YOUR EXISTING communityActivities ARRAY HERE
-];
----
-
-<SiteLayout crumbs={[{ label: 'Home' }, { label: 'Community' }]}>
-  <section>
-    <h1 class="section-title !text-[2rem]">
-      Community, Leadership & Social Impact
-    </h1>
-
-    <p class="mt-4 max-w-3xl text-lg leading-relaxed text-muted">
-      Beyond engineering, I believe in sharing knowledge,
-      building communities, encouraging innovation, and
-      contributing to initiatives with a positive social impact.
-      These experiences have helped me develop my leadership,
-      communication, teamwork, and organizational skills.
-    </p>
-
-   const communityActivities = [
-  
-   {
+  {
     title: "Sup'Robots Events",
     category: 'Robotics & Student Life',
     description:
@@ -34,11 +14,11 @@ const communityActivities = [
       '/images/community/suprobots-3.png',
     ],
   },
-    {
+  {
     title: '19th Challenge Projets d’Entreprendre – SUP’COM',
     category: 'Entrepreneurship & Innovation',
     description:
-    'Achieved a Top 8 position out of 27 participating teams in the 19th edition of SUP’COM’s Challenge Projets d’Entreprendre with SpeakApp, an AI-powered mobile solution designed to support children with speech disorders. Throughout the challenge, I collaborated with my team to develop the concept, structure its business model, and prepare our project pitch. We also had the opportunity to exchange with speech therapists, whose expertise helped us better understand users needs and refine our solution.',
+      'Achieved a Top 8 position out of 27 participating teams in the 19th edition of SUP’COM’s Challenge Projets d’Entreprendre with SpeakApp, an AI-powered mobile solution designed to support children with speech disorders. Throughout the challenge, I collaborated with my team to develop the concept, structure its business model, and prepare our project pitch. We also had the opportunity to exchange with speech therapists, whose expertise helped us better understand users needs and refine our solution.',
     images: [
       '/images/community/challenge-1.png',
       '/images/community/challenge-2.png',
@@ -60,15 +40,13 @@ const communityActivities = [
     title: 'IEEE Robotics and Automation Society',
     category: 'Technical Community',
     description:
-      'Contributed to the student robotics community and took part in workshops and activities exploring robotics, automation, and emerging technologies. And i was the ambassador of IEEE Tunisian RAS Student and Young Professional Congress for 2025.',
-
+      'Contributed to the student robotics community and took part in workshops and activities exploring robotics, automation, and emerging technologies. I was also the ambassador of IEEE Tunisian RAS Student and Young Professional Congress for 2025.',
     images: [
       '/images/community/ras-1.JPG',
       '/images/community/ras-2.jpg',
       '/images/community/ras-3.png',
     ],
   },
- 
   {
     title: 'IEEE Women in Engineering',
     category: 'Women Empowerment',
@@ -91,7 +69,6 @@ const communityActivities = [
       '/images/community/indabax-3.png',
     ],
   },
-
   {
     title: 'Debate & Community Volunteering',
     category: 'Public Speaking & Civic Engagement',
@@ -101,122 +78,74 @@ const communityActivities = [
       '/images/community/debate-volunteering.png',
       '/images/community/22.png',
       '/images/community/13.png',
-      ],
+    ],
   },
 ];
 ---
 
-<SiteLayout crumbs={[{ label: 'Home' }]}>
-  <!-- About Me -->
+<SiteLayout
+  title="Community & Leadership | Nour Gaïda"
+  description="Explore Nour Gaïda's community involvement, leadership, volunteering, and social impact activities."
+  crumbs={[
+    { label: 'Home', href: '/' },
+    { label: 'Community' },
+  ]}
+>
   <section>
-    <h1 class="section-title !text-[2rem]">About Me</h1>
-
-    <p class="text-[1.35rem] leading-snug">{site.tagline}</p>
-
-    <p class="mt-4 text-lg text-muted">{site.role}</p>
-
-    <p class="mt-5 flex flex-wrap gap-6 text-[1.05rem]">
-      {
-        links.map((l) => (
-          <a
-            href={l.href}
-            class="link"
-            target={l.href.startsWith('http') ? '_blank' : undefined}
-            rel={l.href.startsWith('http') ? 'noopener noreferrer' : undefined}
-          >
-            {l.label} ↗
-          </a>
-        ))
-      }
+    <p class="text-xs font-semibold uppercase tracking-[0.2em] text-accent">
+      Beyond technology
     </p>
 
-    <p class="mt-6 text-[1.15rem] leading-relaxed">{site.about}</p>
+    <h1 class="section-title !text-[2rem] mt-3">
+      Community, Leadership & Social Impact
+    </h1>
+
+    <p class="mt-5 max-w-3xl text-lg leading-relaxed text-muted">
+      Beyond engineering, I believe in sharing knowledge,
+      building communities, encouraging innovation, and
+      contributing to initiatives with a positive social impact.
+      These experiences have helped me develop my leadership,
+      communication, teamwork, and organizational skills.
+    </p>
   </section>
 
-  <!-- Selected Projects -->
-  {
-    projects.length > 0 && (
-      <section class="mt-14">
-        <h2 class="section-title">Selected Projects</h2>
-
-        {projects.map((p) => <ProjectCard entry={p} />)}
-
-        <p class="mt-4 text-[0.95rem]">
-          <a href="/projects/" class="link">All projects →</a>
-        </p>
-      </section>
-    )
-  }
-
-  <!-- Community -->
-  <section class="mt-16">
-    <h2 class="section-title">Community, Leadership & Social Impact</h2>
-
-    <p class="mt-4 max-w-3xl text-[1.05rem] leading-relaxed text-muted">
-      Beyond technology, I value community involvement, social impact,
-      knowledge sharing, and initiatives that bring people together.
-      These experiences have allowed me to contribute, collaborate,
-      and grow beyond the academic environment.
-    </p>
-
-    <div class="mt-8 space-y-12">
+  <section class="mt-12">
+    <div class="space-y-14">
       {communityActivities.map((activity) => (
-        <article>
-          <p class="text-sm font-medium text-muted">{activity.category}</p>
+        <article class="border-b border-line pb-12 last:border-0">
+          <p class="text-sm font-medium text-muted">
+            {activity.category}
+          </p>
 
-          <h3 class="mt-1 font-serif text-xl font-semibold">
+          <h2 class="mt-2 font-serif text-xl font-semibold">
             {activity.title}
-          </h3>
+          </h2>
 
-          <p class="mt-3 max-w-3xl leading-relaxed">
+          <p class="mt-4 max-w-3xl leading-relaxed">
             {activity.description}
           </p>
 
           <div
             class:list={[
-              'mt-5 grid gap-4',
+              'mt-6 grid grid-cols-1 gap-4',
               activity.images.length === 1
-                ? 'grid-cols-1 max-w-md'
-                : 'grid-cols-1 sm:grid-cols-3',
+                ? 'max-w-md'
+                : 'sm:grid-cols-2 lg:grid-cols-3',
             ]}
           >
             {activity.images.map((src, index) => (
-              <img
-                src={src}
-                alt={`${activity.title} — photo ${index + 1}`}
-                class="h-56 w-full rounded-xl border border-line object-cover"
-                loading="lazy"
-              />
+              <div class="overflow-hidden rounded-xl border border-line">
+                <img
+                  src={src}
+                  alt={`${activity.title} — photo ${index + 1}`}
+                  class="h-56 w-full object-cover transition duration-300 hover:scale-105"
+                  loading="lazy"
+                />
+              </div>
             ))}
           </div>
         </article>
       ))}
     </div>
   </section>
-
-  <!-- Selected Writing -->
-  {
-    writing.length > 0 && (
-      <section class="mt-14">
-        <h2 class="section-title">Selected Writing</h2>
-
-        <ul class="list-disc space-y-3 pl-5 marker:text-slate-400">
-          {writing.map((w) => (
-            <li class="text-[1.05rem]">
-              <a href={`/writing/${w.slug}/`} class="link">
-                {w.data.title}
-              </a>
-              <span class="ml-2 text-sm italic text-muted">
-                {formatDate(w.data.date)}
-              </span>
-            </li>
-          ))}
-        </ul>
-
-        <p class="mt-4 text-[0.95rem]">
-          <a href="/writing/" class="link">All writing →</a>
-        </p>
-      </section>
-    )
-  }
 </SiteLayout>
