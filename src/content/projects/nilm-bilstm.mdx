@@ -6,7 +6,7 @@ stack: ['BiLSTM', 'Convolutional autoencoder', 'NILMTK', 'UK-DALE', 'XGBoost']
 date: 2026-09-12
 order: 4
 featured: true
-# github: 'https://github.com/YOUR_USERNAME/nilm-bilstm'
+github: 'https://github.com/NourGaida/Embedded-AI-for-Non-Intrusive-Load-Monitoring-NILM-'
 image: "/images/projects/nilm.png"
 ---
 
@@ -49,7 +49,3 @@ The AUC-ROC of 0.871 shows that the reconstruction error separates the unknown a
 - Three appliances (cooker, server HDD, PlayStation) have an F1 of 0.000 across every model version. This comes from class imbalance (these appliances are almost always off in the training data), not from a failure of the architecture.
 - Choosing the novelty threshold from the validation distribution is simple but trades recall for a low false-alarm rate. A threshold chosen for the target use case would change the recall considerably.
 - Most of the engineering effort went into the data pipeline: memory-safe extraction and correct handling of metadata mattered more than model tweaks.
-
-## Repository and demo
-
-{/* TODO: add the GitHub link in the frontmatter (github: ...) and, if you have one, a demo link. */}
