@@ -1,8 +1,15 @@
 ---
 title: 'NILM: Disaggregating Household Energy with BiLSTM and Autoencoders'
-summary: 'A multi-scale BiLSTM seq2point model that estimates per-appliance consumption from a single aggregate meter, plus a convolutional autoencoder that flags appliances the model has never seen.'
+summary: 'A multi-scale BiLSTM Seq2Point model for appliance-level energy disaggregation, combined with a convolutional denoising autoencoder to detect previously unseen household appliances.'
 domain: 'Energy · Deep Learning'
-stack: ['BiLSTM', 'Convolutional autoencoder', 'NILMTK', 'UK-DALE', 'XGBoost']
+stack:
+  - Python
+  - PyTorch
+  - BiLSTM
+  - Convolutional Autoencoder
+  - NILMTK
+  - UK-DALE
+  - XGBoost
 date: 2026-09-12
 order: 4
 featured: true
@@ -10,42 +17,181 @@ github: 'https://github.com/NourGaida/Embedded-AI-for-Non-Intrusive-Load-Monitor
 image: "/images/projects/nilm.png"
 ---
 
-## Problem and motivation
+## Overview
 
-Non-Intrusive Load Monitoring (NILM) recovers the consumption of individual appliances from one aggregate power signal, so no sensor is needed on each device. This project was carried out during an engineering internship at ACTIA Engineering Services, in collaboration with the Synergy Lab. Two questions drove the work: how accurately can a compact network disaggregate many appliances at once, and how can the system notice when a new, unknown appliance appears?
+Non-Intrusive Load Monitoring (NILM) is the task of estimating the electricity consumption of individual household appliances from a single aggregate power measurement.
 
-## Technical approach
+Instead of installing a dedicated meter on every appliance, NILM uses machine learning to identify appliance-specific consumption patterns hidden within the total household signal.
 
-- **Disaggregation model (v7).** `MultiScaleBiLSTMSeq2Point` maps a window of the aggregate signal to the power of one appliance at the window midpoint. It handles 18 appliances from 25 input features, with about 590K parameters.
-- **Novelty detection.** A convolutional denoising autoencoder (DAE) is trained on the known appliances. A high reconstruction error on the residual signal indicates an appliance the model does not know.
-- **Evaluation protocol.** Leave-One-Appliance-Out (LOAO): the microwave is held out as the unknown appliance.
-- **Baseline.** An XGBoost disaggregation pipeline was kept as a point of comparison.
+This project was developed during an engineering internship at ACTIA Engineering Services, in collaboration with the Synergy Lab.
 
-## Dataset and preprocessing
+The work explored two complementary challenges:
 
-The model is trained on UK-DALE, House 2, using the NILMTK HDF5 format.
+- **Energy disaggregation:** estimating the individual power consumption of known appliances from the aggregate household signal.
+- **Unknown appliance detection:** identifying consumption patterns that cannot be adequately explained by the appliances known to the model.
 
-- Building metadata lives in separate YAML files, not in the HDF5 node attributes, so a dedicated parser reads it.
-- Extraction streams from the HDF5 file in chunks to avoid exhausting RAM.
-- Fine-tuning datasets for new houses carry a per-appliance `_valid` mask column, so appliances that are missing in a house do not contribute to the loss.
+## System Architecture
 
-## Experiments and results
+The system combines a multi-scale BiLSTM Seq2Point architecture with a convolutional denoising autoencoder.
 
-Novelty detection with the convolutional DAE (microwave held out):
+The first model estimates appliance-level consumption. The second examines residual patterns to identify potentially unknown appliances.
 
-| Metric | Value |
-| --- | --- |
+![Overall architecture of the NILM project](/images/projects/nilm-project-overview.png)
+
+*High-level overview of the two complementary processing paths.*
+
+## Dataset: UK-DALE
+
+Experiments were conducted using **UK-DALE, House 2**, stored in the NILMTK HDF5 format.
+
+House 2 contains several monitored appliances, including:
+
+- Microwave
+- Kettle
+- Fridge
+- Washing machine
+- Dishwasher
+- Toaster
+- Cooker
+- Server and server HDD
+- PlayStation
+- Laptop and monitor
+
+The dataset provides both whole-house measurements and individual appliance measurements, allowing the models to learn appliance-level consumption patterns.
+
+### Data engineering and preprocessing
+
+A significant part of the work involved building a reliable and memory-efficient data pipeline.
+
+Key implementation details included:
+
+- **HDF5 streaming:** extracting measurements in chunks instead of loading the entire dataset into memory.
+- **Metadata parsing:** reading building and appliance information from separate YAML metadata files.
+- **Appliance alignment:** maintaining consistent appliance identifiers and corresponding measurements.
+- **Missing-appliance handling:** using a dedicated `_valid` mask for each appliance in fine-tuning datasets, preventing absent appliances from contributing to the training loss.
+
+## Model 1: Multi-Scale BiLSTM Seq2Point
+
+The main disaggregation model is `MultiScaleBiLSTMSeq2Point`.
+
+It takes a window of aggregate household measurements and estimates the power consumption of a target appliance at the midpoint of that window.
+
+The model handles **18 appliances using 25 input features**, with approximately **590K trainable parameters**.
+
+![Multi-scale BiLSTM Seq2Point architecture](/images/projects/nilm-bilstm-seq2point.png)
+
+*Conceptual illustration of the sequence-to-point processing strategy. The diagram is not a layer-by-layer reproduction of the implementation.*
+
+### Why Seq2Point?
+
+Rather than predicting an entire output sequence, the model focuses on the appliance power at the center of an input window.
+
+This approach uses surrounding temporal context to estimate the target appliance's instantaneous consumption.
+
+The multi-scale design aims to capture patterns occurring over different temporal ranges, while bidirectional recurrent layers learn dependencies in both directions within the input window.
+
+## Model 2: Convolutional Denoising Autoencoder
+
+Energy disaggregation alone cannot guarantee that every observed appliance belongs to the model's known appliance set.
+
+A previously unseen appliance may introduce a consumption pattern that the disaggregation model cannot correctly explain.
+
+To investigate this problem, a convolutional denoising autoencoder was developed for novelty detection.
+
+![Convolutional denoising autoencoder architecture](/images/projects/nilm-convolutional-autoencoder.png)
+
+*Conceptual encoder–latent representation–decoder architecture. Exact layer dimensions are omitted.*
+
+### Reconstruction-based novelty detection
+
+The autoencoder learns to reconstruct patterns associated with known appliances.
+
+During evaluation, the reconstruction error is used as an indicator of how well an observed residual pattern fits the learned representation.
+
+A higher reconstruction error can indicate an unfamiliar consumption pattern.
+
+The novelty detection experiment followed a **Leave-One-Appliance-Out (LOAO)** protocol:
+
+- Known appliances were used to train the autoencoder.
+- The microwave was excluded from the known appliance set.
+- The microwave was treated as the unknown appliance during evaluation.
+- Reconstruction error was evaluated against a validation-derived threshold.
+
+## Understanding an Appliance Load Signature
+
+Every electrical appliance produces characteristic consumption patterns depending on its operating states and usage.
+
+For example, a kettle generally produces distinct periods of elevated power consumption separated by inactive periods.
+
+![Illustrative microwave active power signature](/images/projects/microwave-load-signature-illustrative.png)
+
+*Illustrative kettle load signature. This is a measured UK-DALE House 2 trace.*
+
+The distinction between appliance signatures is central to NILM: the system must learn to separate individual appliance patterns from the combined household signal.
+
+## Baseline: XGBoost
+
+An XGBoost-based disaggregation pipeline was also maintained as a baseline for comparison with the deep learning approach.
+
+This provided a conventional machine-learning reference alongside the BiLSTM architecture.
+
+## Experiments and Results
+
+### Unknown appliance detection
+
+The microwave was held out during training and used as the unknown appliance in the LOAO evaluation.
+
+| Metric | Result |
+|---|---:|
 | Validation loss | 0.183 |
-| Threshold (P95) | 1.121 |
+| P95 threshold | 1.121 |
 | AUC-ROC | 0.871 |
 | Recall at threshold | 4.5% |
 
-Residual-signal reconstruction: MAE 82.99 W, RMSE 113.19 W, Pearson correlation 0.596.
+The AUC-ROC of **0.871** indicates that reconstruction error provided useful separation between known and unknown patterns.
 
-The AUC-ROC of 0.871 shows that the reconstruction error separates the unknown appliance reasonably well. The recall of 4.5% at the P95 threshold shows that this operating point is very conservative, so most events of the unknown appliance are missed.
+However, recall at the selected P95 threshold was only **4.5%**. This shows that the chosen operating point was highly conservative and missed most unknown-appliance events.
 
-## Challenges and lessons learned
+### Residual reconstruction
 
-- Three appliances (cooker, server HDD, PlayStation) have an F1 of 0.000 across every model version. This comes from class imbalance (these appliances are almost always off in the training data), not from a failure of the architecture.
-- Choosing the novelty threshold from the validation distribution is simple but trades recall for a low false-alarm rate. A threshold chosen for the target use case would change the recall considerably.
-- Most of the engineering effort went into the data pipeline: memory-safe extraction and correct handling of metadata mattered more than model tweaks.
+| Metric | Result |
+|---|---:|
+| MAE | 82.99 W |
+| RMSE | 113.19 W |
+| Pearson correlation | 0.596 |
+
+These metrics provide an additional view of the residual-signal reconstruction quality.
+
+## Challenges and Engineering Lessons
+
+### Class imbalance
+
+Three appliances — cooker, server HDD and PlayStation — obtained an F1-score of 0.000 across every model version.
+
+The main identified issue was class imbalance: these appliances were almost always inactive in the training data.
+
+This highlighted the importance of appliance activation frequency and data distribution when evaluating multi-appliance disaggregation models.
+
+### Novelty threshold selection
+
+The P95 threshold offered a simple validation-based operating point, but it introduced a strong trade-off between detecting unknown appliances and limiting false alarms.
+
+A different threshold, selected according to the intended deployment scenario, would change the recall and false-positive behaviour.
+
+### Data pipeline reliability
+
+The most significant engineering challenges were not limited to model architecture.
+
+Memory-safe HDF5 extraction, metadata interpretation, appliance alignment and missing-appliance handling were essential to building a reliable training and evaluation pipeline.
+
+## Key Takeaways
+
+This project brought together time-series modelling, recurrent neural networks, convolutional autoencoders and practical data engineering for household energy monitoring.
+
+It explored how appliance-level consumption can be estimated from a single meter while investigating the more difficult problem of identifying patterns outside the model's known appliance set.
+
+The experiments also highlighted the importance of class balance, threshold calibration and reliable dataset preprocessing in real-world energy applications.
+
+## Technologies
+
+Python · PyTorch · BiLSTM · Convolutional Autoencoder · NILMTK · UK-DALE · HDF5 · YAML · XGBoost
