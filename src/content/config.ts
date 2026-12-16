@@ -15,6 +15,7 @@ const projects = defineCollection({
     demo: z.string().url().optional(),
     cover: z.string().optional(),
     draft: z.boolean().default(false),
+    image: z.string().optional(),
   }),
 });
 
